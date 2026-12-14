@@ -1,7 +1,7 @@
 // api/horizon-question.ts — one open question during Kinetic Calibration.
 import {
   guard, generate, json, clean, asData,
-  screenForCrisis, crisisResponse, unquote,
+  screenForCrisis, crisisResponse, unquote, outputProblem,
 } from './_lib/shared';
 
 export const config = { runtime: 'edge' };
@@ -63,6 +63,13 @@ ${asData('their_last_answer', lastUser)}
 ${depth}
 ${answerNote}
 
+THE ONE THING THAT MAKES THIS LAND
+Ask the question you cannot already guess the answer to. If you can
+predict what they will type, it is the wrong question — it means you are
+asking them to confirm something rather than to find something. Build it
+out of one specific thing they wrote, using their word for it, and aim it
+at the part they have been going around.
+
 RULES
 - One question. Under 18 words. Ends with a question mark. Nothing before or after it.
 - It must connect to something they actually wrote. Never bring in
@@ -82,8 +89,14 @@ Output the question only.`;
 
   const q = unquote(text).split('\n')[0].trim();
   const repeats = lastAi !== '' && q.toLowerCase() === lastAi.toLowerCase();
-  const valid = q.length > 8 && q.endsWith('?') && q.split(/\s+/).length <= 22 && !GENERIC.test(q) && !repeats;
-  if (!valid && q) console.warn('[liveadaptiv] horizon-question replaced:', q);
+  // GENERIC catches the stock coaching shapes; outputProblem adds the
+  // forbidden words, the app's own vocabulary and the preambles.
+  const shape = outputProblem(q, { sentences: 1, maxWords: 22 });
+  const valid = !shape && q.endsWith('?') && !GENERIC.test(q) && !repeats;
+  if (!valid && q) {
+    const why = shape ?? (repeats ? 'repeats' : GENERIC.test(q) ? 'generic' : 'not_a_question');
+    console.warn('[liveadaptiv] horizon-question replaced:', why, '|', q);
+  }
 
   const fallback = stuck
     ? 'If you had to guess, what is the hardest part of this?'

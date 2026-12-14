@@ -1,7 +1,8 @@
 // api/manifesto.ts — the closing Decree.
 import {
   guard, generate, json, clean, asData, normalizeScale,
-  screenForCrisis, crisisResponse, unquote, KINETIC_STATES, VOICE,
+  screenForCrisis, crisisResponse, unquote, outputProblem,
+  KINETIC_STATES, VOICE,
 } from './_lib/shared';
 
 export const config = { runtime: 'edge' };
@@ -27,11 +28,20 @@ export default async function handler(req: Request): Promise<Response> {
   // mouth. It must never do that on top of crisis language.
   if (screenForCrisis(stressor, truth, action, fear, story, truthCheck, signal)) return crisisResponse(cors);
 
-  const fallback =
-    `I hear the noise of "${stressor || 'this'}" and the fear that ${fear || 'I am not enough'}. ` +
-    `I honour the friction, but I refuse to reside in it. Standing in the truth that ` +
-    `${truth || 'I decide what I carry'}, I am reclaiming my sovereignty. ` +
-    `My action is my seal: ${action || 'I move now'}.`;
+  // Each answer is its own sentence, introduced by a colon, rather than
+  // dropped into a slot inside one. The old template read "Standing in the
+  // truth that <truth>" and "the fear that <fear>" — connectives that need a
+  // clause — so the first real user to type a noun phrase got "Standing in
+  // the truth that My deep sense of insecurity, I am reclaiming my
+  // sovereignty." Most answers are noun phrases. A colon takes any shape.
+  // It also carried "friction" and "sovereignty": words the person never
+  // used, in a sentence they are meant to read as their own.
+  const fallback = [
+    stressor ? `What I am dealing with: ${stressor}.` : 'I know what I am dealing with here.',
+    fear ? `The fear underneath it: ${fear}.` : '',
+    truth ? `What I keep coming back to: ${truth}.` : 'I decide what I carry here.',
+    action ? `What I am doing about it: ${action}.` : 'I move on this now.',
+  ].filter(Boolean).join(' ');
 
   // The old prompt asked for "a warrior who has just won a battle"
   // regardless of state. That is the wrong voice for someone at
@@ -65,6 +75,15 @@ ${asData('the_action_they_committed_to', action)}
 They are at Kinetic State ${level}: ${KINETIC_STATES[level]}.
 ${register}
 
+THE ONE THING THAT MAKES THIS LAND
+This is the last screen. They will read it back as their own voice, so
+every word has to be one they would actually say. The test is simple:
+read each sentence out loud as them. If it sounds like a coach wrote it,
+or like a poster, or if it uses a word they never used, cut it. A short
+decree in their own plain words beats a polished one in yours. The
+strongest version usually uses their smallest, most specific detail —
+not the biggest claim in it.
+
 RULES
 - First person. 35 to 55 words. Three or four short sentences.
 - Every sentence is complete, plain, natural English that this person could
@@ -93,12 +112,25 @@ Output the decree text only.`;
     temperature: 0.7, maxOutputTokens: 220,
   });
 
+  // The prompt asks for 35-55 words in three or four sentences; the range
+  // here allows slack without accepting a paragraph or a single line. The
+  // brand-word check is the one that matters most on this endpoint: these
+  // are the person's own words, and "I feel the friction with this app" was
+  // a real generation from the old prompt.
   const decree = unquote(text);
-  const ok = decree.split(/\s+/).length >= 15;
+  const problem = outputProblem(decree, {
+    sentences: [2, 5],
+    minWords: 25,
+    maxWords: 70,
+    noQuestion: true,
+  });
+  if (problem) console.warn('[liveadaptiv] manifesto replaced:', problem, '|', decree.slice(0, 110));
 
   return json({
-    manifesto: ok ? decree : fallback,
-    source: ok ? 'ai' : 'fallback',
-    level, reason, blocked,
+    manifesto: problem ? fallback : decree,
+    source: problem ? 'fallback' : 'ai',
+    level,
+    reason: problem ?? reason,
+    blocked,
   }, 200, cors);
 }

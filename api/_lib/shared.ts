@@ -51,26 +51,13 @@ export const SAFETY_SETTINGS = [
   { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
 ];
 
-// ── VOICE ────────────────────────────────────────────────────
-export const VOICE = `
-LIVEADAPTIV VOICE — these rules are absolute.
-
-NEVER use these words: leverage, optimize, unlock, game-changer,
-journey, passion, seamless, intentional (as a lifestyle adjective),
-empower, holistic, transformative.
-
-ALWAYS substitute:
-  friction, not stress          metabolize, not manage
-  sovereign, not in control     decree, not commitment
-  protocol, not exercise        alchemy, not transformation
-
-STYLE: Short declarative sentences. Specificity over abstraction.
-Plain words. No therapy-speak, no coaching clichés, no mysticism,
-no exclamation marks, no em-dash pile-ups.
-
-BOUNDARIES: You are not a clinician. Never diagnose, never name a
-disorder, never imply medical or clinical authority, never promise
-an outcome. Reflect and direct — do not assess.`.trim();
+// ── VOICE AND OUTPUT CHECK ───────────────────────────────────
+// Both live in ./voice, which has no dependencies so the checks can be run
+// directly by scripts/output-check.ts. Re-exported here so endpoints keep
+// importing everything from './_lib/shared'.
+import { VOICE, outputProblem, sentenceCount } from './voice';
+export { VOICE, outputProblem, sentenceCount };
+export type { ShapeSpec } from './voice';
 
 // ── CRISIS GATE ──────────────────────────────────────────────
 // The patterns live in ./crisis so the client can run the same screen
