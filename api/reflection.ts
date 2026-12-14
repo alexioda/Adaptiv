@@ -2,7 +2,7 @@
 // used to go through the open /api/ai proxy.
 import {
   guard, generate, json, clean, asData, normalizeScale, extractJson,
-  screenForCrisis, crisisResponse, KINETIC_LADDER, VOICE,
+  screenForCrisis, crisisResponse, outputProblem, KINETIC_LADDER, VOICE,
 } from './_lib/shared';
 
 export const config = { runtime: 'edge' };
@@ -26,9 +26,16 @@ export default async function handler(req: Request): Promise<Response> {
   const fallback: Reflection = {
     level: depleted ? 2 : 3,
     reflection: depleted
-      ? 'This is weighing on you, and you have been carrying it for a while.'
-      : 'This is on your mind, and it matters to you how it turns out.',
+      ? 'This is weighing on you, and you have been carrying it a while. You would not have written it down if it did not matter how it goes.'
+      : 'This is sitting with you, and you have been turning it over. It matters to you how it turns out.',
   };
+
+  // For the model only. The prompt forbids repeating it to the person.
+  const register = depleted
+    ? 'They are running low. Keep it short and let it land softly. Nothing in it should ask anything of them.'
+    : energy >= 70
+      ? 'They have room. It can be direct.'
+      : 'They are steady but stretched. Plain and level.';
 
   const system = `${VOICE}
 
@@ -46,15 +53,27 @@ as where this lands most.
 Kinetic States ladder: ${KINETIC_LADDER}.
 Pick the level that matches their state right now.
 
+A note about them, for you only: ${register}
+Never mention their state, mood, energy or level in the reflection.
+
+THE ONE THING THAT MAKES THIS LAND
+Anyone can summarise what they wrote; that reads as a receipt. What makes
+a person feel met is hearing back the part they said once, in passing, or
+left until the end — the detail they clearly did not come here to talk
+about. Pick that part, not the headline. You are selecting from what they
+said, never adding to it.
+
 REFLECTION RULES
 - Exactly two sentences. Second person. Plain everyday words.
 - Use only what they wrote. Never add symptoms, feelings or details they did
   not mention (no "fog", "racing thoughts", "tension" unless they said it).
-- The first sentence reflects what they said they feel, in their own words,
-  and where it lands for them.
-- The second names what seems to matter to them in this, drawn from what
-  they wrote. No guessing at hidden costs.
-- No advice. No reassurance. No diagnosis. No numbers.
+- The first sentence says back what they are dealing with and where it
+  lands for them, in their own words.
+- The second names what matters to them in it — drawn from something they
+  actually wrote, by preference the part they understated. No guessing at
+  hidden costs, no "and that is exhausting", no filling in the blank.
+- No advice. No reassurance. No praise. No diagnosis. No numbers.
+- Do not end on a question.
 
 Return ONLY raw JSON: {"level": <1-7>, "reflection": "<two sentences>"}`;
 
@@ -65,12 +84,23 @@ Return ONLY raw JSON: {"level": <1-7>, "reflection": "<two sentences>"}`;
 
   const parsed = extractJson<Reflection>(text);
   const level = Number(parsed?.level);
-  const ok = parsed && typeof parsed.reflection === 'string' && parsed.reflection.trim().length > 10;
+  const reflection = typeof parsed?.reflection === 'string' ? parsed.reflection.trim() : '';
+  // Two sentences, no numbers read back off the sliders, no wellness-app
+  // stock phrases. Previously any string over ten characters was shipped.
+  const problem = outputProblem(reflection, {
+    sentences: 2,
+    minWords: 12,
+    maxWords: 50,
+    noDigits: true,
+    noQuestion: true,
+  });
+  if (problem) console.warn('[liveadaptiv] reflection replaced:', problem, '|', reflection.slice(0, 90));
 
   return json({
     level: Number.isFinite(level) && level >= 1 && level <= 7 ? Math.round(level) : fallback.level,
-    reflection: ok ? parsed!.reflection.trim() : fallback.reflection,
-    source: ok ? 'ai' : 'fallback',
-    reason, blocked,
+    reflection: problem ? fallback.reflection : reflection,
+    source: problem ? 'fallback' : 'ai',
+    reason: problem ?? reason,
+    blocked,
   }, 200, cors);
 }

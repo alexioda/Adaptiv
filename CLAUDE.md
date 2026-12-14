@@ -19,6 +19,12 @@ production.
   `api/` — a misplaced copy of either broke the build once (#5).
 - `api/_lib/crisis.ts` — the crisis gate. No dependencies, because the client
   imports it too: `adaptivAI.ts` runs the same screen before every request.
+- `api/_lib/voice.ts` — the `VOICE` block and `outputProblem()`, the check every
+  generation passes before it is shown. No dependencies either, for the same
+  reason: `scripts/output-check.ts` runs it directly under
+  `node --experimental-strip-types`, which cannot load `shared.ts` (it touches
+  `process.env` and imports without extensions). `shared.ts` re-exports it, so
+  endpoints still import everything from `./_lib/shared`.
 
 ## Architecture rules
 - Every endpoint is `export default async function handler(req: Request)` with
@@ -36,6 +42,24 @@ production.
   and `asData()` as delimited data, never as bare interpolation.
 - Model: `gemini-2.5-flash`, `thinkingBudget: 0`. Output cut off at the token
   limit is discarded, not shown half-finished.
+- Every prompt's promised shape is enforced in code by `outputProblem()`
+  (`api/_lib/voice.ts`), not just asked for in the prompt. At temperature
+  0.75–0.85 the model breaks a word count or reaches for a cliché often enough
+  that the prompt alone is not a control. A failing generation is swapped for
+  the endpoint's fallback and the response is labelled `'fallback'`, with the
+  reason in the `reason` field — so `[adaptiv:*]` in the browser console now
+  prints *why* (`brand_word`, `too_many_sentences`, `cliche`), not just that it
+  fell back. The spec per endpoint lives at its call site; keep the copies in
+  `scripts/output-check.ts` identical in the same commit.
+- A fallback must survive its own endpoint's check, or the endpoint rejects the
+  model for something it then says itself. Three did when the check went in
+  (two somatic openers, and energy-analysis's prompt asking for one sentence
+  while six of its seven fallbacks were two — the fallbacks were right). The
+  one knowing exception is the manifesto fallback when *every* answer was
+  skipped: 18 words, below its own floor, and padding it would be worse.
+- `energy-analysis` is the one AI endpoint with no `screenForCrisis()`, because
+  both its inputs are written by the app, not the person. Wire any free-text
+  field into it and the screen goes in with it.
 
 ## Safety — non-negotiable
 - Safety settings stay at `BLOCK_ONLY_HIGH`. Never `BLOCK_NONE`. (Gemini's
@@ -56,7 +80,13 @@ production.
 - A crisis response is never followed by generated content, upsells, share
   buttons, or level readouts. The client shows the bare `Crisis` view.
 - Tuning the crisis gate: `CRISIS_PATTERNS` and `CONTRACTIONS` in
-  `api/_lib/crisis.ts`. Test both directions every time: `npm run test:crisis`
+  `api/_lib/crisis.ts`. Changing the output check is the same discipline:
+  `scripts/output-check.ts`, both directions, every time. A screen that rejects
+  too much is as bad as one that rejects nothing — it sends every user the
+  fallback. Writing that file caught three bugs in the check on its first run,
+  including one that accepted `"There is a"`, the exact fragment Gemini
+  returned live in August.
+- Test both directions every time: `npm run test:crisis`
   (`scripts/crisis-check.ts`), and add the phrases you tuned for to it. It
   must fire on "I do not want to be here anymore" / "don't" / "dont", "I can't go on", "I want to kill myself", and
   stay quiet on "I cannot go on with this vendor", "die on that hill", "this
@@ -112,14 +142,25 @@ production.
 - Access is still client-side state, not server-side entitlement: the AI
   endpoints don't check it.
 
-## Voice (the `VOICE` block in `shared.ts` applies it to every prompt)
+## Voice (the `VOICE` block in `api/_lib/voice.ts` goes into every prompt)
 Never: leverage, optimize, unlock, game-changer, journey, passion, seamless,
 intentional (as a lifestyle adjective), empower, holistic, transformative.
-Always: friction not stress · metabolize not manage · sovereign not in control ·
-decree not commitment · protocol not exercise · alchemy not transformation.
 Short declarative sentences. No therapy-speak. Never diagnose or imply clinical
 authority. Avoid iPEC's trademarked "Energy Leadership", "catabolic" and
 "anabolic" — use "Kinetic States" (1 Depleted … 7 Sovereign).
+
+**The brand words are app copy, not generated text.** friction, protocol,
+decree, sovereign, metabolize, alchemy, kinetic, mindset belong on headings,
+buttons and anything the app says about itself. They are banned from anything
+the model writes to the person or as the person, and `outputProblem()` enforces
+that. `VOICE` used to tell six prompts to substitute them in ("friction, not
+stress"), and the model complied: "I feel the friction with this app", "I will
+metabolize the friction of being here". The decree is the one place the app
+puts words in the user's mouth, so this mattered most exactly where it was
+worst. The rule that replaced it — use the person's own nouns, and "this" when
+they gave you none — is what makes a line feel written for them.
+`energy-analysis` is the single exception (`allowBrand: true`): the Kinetic
+ladder is its subject.
 
 ## Laser Coaching and The Move
 Laser Coaching asks three questions, then the Integration screen asks one Move:
@@ -171,9 +212,16 @@ Laser Coaching asks three questions, then the Integration screen asks one Move:
 ```bash
 npm ci
 npm run build        # tsc -b && vite build
-npm run test:crisis  # both directions of the crisis gate
+npm test             # crisis gate + output check, both directions
+
+# tsc -b only covers src/ (tsconfig include). Vercel typechecks api/ during the
+# function build, which is how three `process` errors reached a red deploy once
+# after a green local build. Check it the same way:
+npx tsc --noEmit --strict --target ES2022 --module ESNext \
+  --moduleResolution bundler --skipLibCheck --types node --lib ES2022,DOM \
+  api/*.ts api/_lib/*.ts
 ```
-Apart from the crisis check there is no test suite, and `npm run lint` currently fails on its own config.
+`npm run lint` currently fails on its own config.
 For AI changes, check the browser console on a preview: `[adaptiv:*]` lines
 show `ai` or `fallback` for each call. `fallback` on every call means the
 endpoints aren't being reached.

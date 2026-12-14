@@ -7,7 +7,7 @@
 // is asked on the Integration screen.
 import {
   guard, generate, json, clean, asData, normalizeScale, extractJson,
-  screenForCrisis, crisisResponse,
+  screenForCrisis, crisisResponse, outputProblem,
 } from './_lib/shared';
 
 export const config = { runtime: 'edge' };
@@ -120,6 +120,12 @@ export function questionProblem(text: unknown, situation: string): string | null
   if (STATEMENT_OPENER.test(q)) return 'statement';
   if (BANNED_SHAPES.some(re => re.test(q))) return 'banned_shape';
   if (restatesInput(q, situation)) return 'restates_input';
+  // The shared check adds the forbidden words BANNED_SHAPES doesn't list
+  // (empower, unlock, holistic...) and the therapy clichés. The counts and
+  // openers are already covered above, so nothing is passed here but the
+  // vocabulary screen.
+  const shared = outputProblem(q);
+  if (shared) return shared;
   return null;
 }
 
