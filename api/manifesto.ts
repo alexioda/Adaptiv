@@ -4,6 +4,7 @@ import {
   screenForCrisis, crisisResponse, unquote, outputProblem,
   KINETIC_STATES, VOICE,
 } from './_lib/shared';
+import { fallbackDecree } from './_lib/decree';
 
 export const config = { runtime: 'edge' };
 
@@ -28,34 +29,58 @@ export default async function handler(req: Request): Promise<Response> {
   // mouth. It must never do that on top of crisis language.
   if (screenForCrisis(stressor, truth, action, fear, story, truthCheck, signal)) return crisisResponse(cors);
 
-  // Each answer is its own sentence, introduced by a colon, rather than
-  // dropped into a slot inside one. The old template read "Standing in the
-  // truth that <truth>" and "the fear that <fear>" — connectives that need a
-  // clause — so the first real user to type a noun phrase got "Standing in
-  // the truth that My deep sense of insecurity, I am reclaiming my
-  // sovereignty." Most answers are noun phrases. A colon takes any shape.
-  // It also carried "friction" and "sovereignty": words the person never
-  // used, in a sentence they are meant to read as their own.
-  const fallback = [
-    stressor ? `What I am dealing with: ${stressor}.` : 'I know what I am dealing with here.',
-    fear ? `The fear underneath it: ${fear}.` : '',
-    truth ? `What I keep coming back to: ${truth}.` : 'I decide what I carry here.',
-    action ? `What I am doing about it: ${action}.` : 'I move on this now.',
-  ].filter(Boolean).join(' ');
+  const fallback = fallbackDecree(level, isBurnout, { stressor, fear, truth, action });
 
-  // The old prompt asked for "a warrior who has just won a battle"
-  // regardless of state. That is the wrong voice for someone at
-  // Level 1 or on the burnout path, where the sovereign act is to stop.
-  const register = isBurnout || level <= 2
-    ? `REGISTER: This person is depleted. The decree is a decision to STOP, and
-stopping is the strong move here. Quiet, immovable, final. Refusal, not
-conquest. No battle imagery, no pushing, no victory language. The
-defiance is aimed at the demand, not at themselves.`
-    : level >= 5
-      ? `REGISTER: This person has capacity. The decree is forward-leaning and
-built. Confident, precise, unhurried. Not a pep talk.`
-      : `REGISTER: This person is steady but tested. The decree is a line drawn
-and held. Firm, plain, more resolve than fire.`;
+  // The old prompt asked for "a warrior who has just won a battle" regardless
+  // of state, which is wrong for someone depleted. The first fix split that
+  // in three, but only changed the adjectives — the decree came out the same
+  // shape every time, which is why it read flat. These change what the decree
+  // IS: what it is for, how it opens, how it ends, and how long it runs.
+  // A decree is a different act at Level 1 than at Level 6.
+  const REGISTERS: Record<string, string> = {
+    permission: `REGISTER — PERMISSION. They are depleted, and stopping is the
+strong move. The decree's job is to make stopping cost them nothing: it
+says what is true, refuses the demand, and ends on rest or withdrawal as
+a decision already made. Quiet, immovable, final.
+- The defiance points at the demand, never at themselves.
+- No battle imagery, no pushing, no "I will not let", nothing that asks
+  them for effort. They have none to give and the decree must not pretend
+  otherwise.
+- One sentence in it should give them permission in their own words.
+- Shortest of all the registers: 20 to 35 words. Do not pad it.`,
+
+    line: `REGISTER — A LINE DRAWN. They are steady but tested. The decree's job
+is to hold a decision, not to celebrate one. It names what is happening,
+sets down what they will not carry, and ends on the action as something
+already settled rather than something they are working up to.
+- Firm and plain. More resolve than fire. No victory language.
+- It should sound like a person who has stopped arguing with themselves.
+- 30 to 45 words.`,
+
+    forward: `REGISTER — FORWARD. They have capacity, and this is where the decree
+can carry real force. Its job is to aim momentum they already have. It
+can open on a declaration rather than a description, and it should build:
+each sentence firmer than the last, ending on the action as the obvious
+consequence of everything before it.
+- Confident, precise, unhurried. Force comes from certainty and specifics,
+  never from volume, slogans or a pep talk.
+- Do not hedge a strong answer. If they wrote something decisive, the
+  decree is at least as decisive as they were.
+- 35 to 55 words.`,
+
+    standard: `REGISTER — THE STANDARD. They are operating at the top of their range.
+The decree's job is to name the standard they are holding and what it is
+in service of. Nothing to prove, no one to convince.
+- Unhurried authority. Spare. The shortest sentence carries the most.
+- It ends on the action as a matter of course, not as an effort.
+- 35 to 55 words.`,
+  };
+
+  const register =
+    isBurnout || level <= 2 ? REGISTERS.permission
+    : level <= 4 ? REGISTERS.line
+    : level <= 6 ? REGISTERS.forward
+    : REGISTERS.standard;
 
   const system = `${VOICE}
 
@@ -85,14 +110,17 @@ strongest version usually uses their smallest, most specific detail —
 not the biggest claim in it.
 
 RULES
-- First person. 35 to 55 words. Three or four short sentences.
+- First person. Short sentences. The register above sets the length; obey it.
 - Every sentence is complete, plain, natural English that this person could
   say out loud without wincing. Read each one back: if it does not make
   sense on its own, cut it.
 - Use their own words and specifics. Never invent details they did not give.
-- Keep their claims the size they made them. Do not upgrade an answer into
-  a bigger or more absolute claim ("I don't fail", "I always", "never
-  again"). If they were unsure, the decree may be unsure.
+- MATCH THEIR FORCE, in both directions. Do not upgrade an answer into a
+  bigger or more absolute claim ("I don't fail", "I always", "never again");
+  if they were unsure, the decree may be unsure. But do not flatten a strong
+  answer either. Someone who wrote something decisive and got back a careful,
+  even-handed decree has been talked down to. The decree carries exactly as
+  much conviction as they brought, and no less.
 - If an answer is a fragment, unclear, or does not fit the others, leave it
   out. Stitching a broken answer in is worse than not using it. Any answer
   may be missing; never fill a gap yourself.
@@ -112,15 +140,17 @@ Output the decree text only.`;
     temperature: 0.7, maxOutputTokens: 220,
   });
 
-  // The prompt asks for 35-55 words in three or four sentences; the range
-  // here allows slack without accepting a paragraph or a single line. The
-  // brand-word check is the one that matters most on this endpoint: these
-  // are the person's own words, and "I feel the friction with this app" was
-  // a real generation from the old prompt.
+  // The floor was 25 words and that was wrong. The strongest decree this app
+  // has produced — "I decide what I carry. This project is killing me. I am
+  // not available for this depletion. I close my laptop." — is 21, and the
+  // permission register now asks for as few as 20 on purpose, because short
+  // is what makes it land for someone with nothing left. A floor that rejects
+  // the best output is worse than no floor: it sends every user the fallback.
+  // 18 still catches a truncated fragment, which is all it was ever for.
   const decree = unquote(text);
   const problem = outputProblem(decree, {
-    sentences: [2, 5],
-    minWords: 25,
+    sentences: [2, 6],
+    minWords: 18,
     maxWords: 70,
     noQuestion: true,
   });

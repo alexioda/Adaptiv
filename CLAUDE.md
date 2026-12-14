@@ -19,6 +19,11 @@ production.
   `api/` — a misplaced copy of either broke the build once (#5).
 - `api/_lib/crisis.ts` — the crisis gate. No dependencies, because the client
   imports it too: `adaptivAI.ts` runs the same screen before every request.
+- `api/_lib/decree.ts` — the decree's register ladder and its fallback text.
+  Dependency-free like the two below, so `scripts/output-check.ts` covers it:
+  it is the last screen of the session whenever the model is unreachable or
+  its output is rejected, and it is built by concatenating four free-text
+  answers of unknown shape.
 - `api/_lib/voice.ts` — the `VOICE` block and `outputProblem()`, the check every
   generation passes before it is shown. No dependencies either, for the same
   reason: `scripts/output-check.ts` runs it directly under
@@ -185,6 +190,30 @@ Laser Coaching asks three questions, then the Integration screen asks one Move:
   never knows the outcome. Its prompt keeps the person's claims the size
   they made them, drops fragments rather than stitching them in, and never
   uses "decree" or victory language.
+- **It scales on entry state, through four registers** (`registerFor()` in
+  `api/_lib/decree.ts`), and each one changes what the decree *is*, not just
+  its adjectives — its purpose, its opening, its ending and its length:
+  **permission** (L1–2 or burnout; stopping is the strong move, 20–35 words,
+  nothing that asks them for effort), **a line drawn** (L3–4, 30–45),
+  **forward** (L5–6, 35–55, builds to the action), **the standard** (L7,
+  35–55, spare authority). An earlier version split this three ways but only
+  swapped adjectives, and every decree came out the same shape, which read
+  flat. The fallback carries the same four registers, so a depleted person is
+  never handed a forward-leaning decree by the fallback path.
+- The prompt matches their force **in both directions**. Not upgrading a claim
+  was already a rule; not flattening one was the missing half. A person who
+  wrote something decisive and got back an even-handed decree has been talked
+  down to.
+- The decree cannot know the shift, by design (it is written before the
+  sliders). Entry level is the proxy. If it should ever reflect the actual
+  movement, generation has to move after the re-assessment — which trades the
+  instant decree for a wait, and is a decision to make deliberately.
+- `minWords` on the decree is 18, and it is a truncation guard, not a quality
+  bar. It was 25 once, which would have rejected the best decree this app has
+  produced ("I decide what I carry. This project is killing me. I am not
+  available for this depletion. I close my laptop." — 21 words). Short is what
+  makes it land. If a floor ever rejects real output, the floor is wrong; do
+  not pad the test case to fit it, which is how that one survived review.
 - No clinical labels in the UI ("The Read", not "Clinical Read").
 
 ## Other prompts that mirror the person

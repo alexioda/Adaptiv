@@ -7,6 +7,7 @@
 // same way the crisis check does it. A screen that rejects too much is as bad
 // as one that rejects nothing: it sends every user the fallback.
 import { outputProblem, sentenceCount } from '../api/_lib/voice.ts';
+import { fallbackDecree, registerFor } from '../api/_lib/decree.ts';
 
 type Case = [label: string, text: string, spec: Parameters<typeof outputProblem>[1]];
 
@@ -17,7 +18,7 @@ const REFLECTION = { sentences: 2 as const, minWords: 12, maxWords: 50, noDigits
 const VALIDATION = { sentences: 2 as const, minWords: 12, maxWords: 55, noQuestion: true };
 const PATTERN = { sentences: [1, 2] as [number, number], minWords: 8, maxWords: 45, noQuestion: true };
 const INSIGHT = { sentences: [1, 2] as [number, number], minWords: 8, maxWords: 25, allowBrand: true, noQuestion: true };
-const DECREE = { sentences: [2, 5] as [number, number], minWords: 25, maxWords: 70, noQuestion: true };
+const DECREE = { sentences: [2, 6] as [number, number], minWords: 18, maxWords: 70, noQuestion: true };
 
 // ── MUST PASS ────────────────────────────────────────────────
 // Real or realistic generations that are correct. If the check rejects one of
@@ -47,8 +48,14 @@ const MUST_PASS: Case[] = [
   ['fallback/echo-solar', 'There is something braced in your centre, and it has been a while.', ECHO],
   ['fallback/echo-shoulders', 'Your shoulders have been carrying this quietly for longer than today.', ECHO],
 
-  // The real Level 2 burnout generation from the live key, 14 Aug.
-  ['decree/burnout', 'I decide what I carry. This project is killing me. I am not available for this depletion. I close my laptop. I am done for today.', DECREE],
+  // The real Level 2 burnout generation from the live key, 14 Aug — verbatim,
+  // 21 words. It was first pasted here with an extra sentence tacked on to
+  // clear a 25-word floor, which is the test being bent to fit the code. The
+  // floor was wrong: this is the best decree the app has produced, and the
+  // permission register now asks for as few as 20 words deliberately.
+  ['decree/burnout', 'I decide what I carry. This project is killing me. I am not available for this depletion. I close my laptop.', DECREE],
+  // Permission register at its shortest.
+  ['decree/permission-short', 'I am not pretending this is nothing. I have nothing left to push with today. I am putting it down until tomorrow.', DECREE],
   ['decree/level3', 'My insecurity is not a verdict on my work. I will not treat that as the whole truth. I am telling someone about it tomorrow morning, before I open the laptop.', DECREE],
   ['decree/fallback-shape', 'What I am dealing with: my app is still not working well. The fear underneath it: I am not good enough and will be exposed. What I keep coming back to: my insecurity is not a verdict on my work.', DECREE],
 ];
@@ -127,6 +134,60 @@ for (const [text, want] of COUNTS) {
   if (got !== want) { failed++; console.error(`COUNT     "${text}" -> ${got}, expected ${want}`); }
 }
 
-const total = MUST_PASS.length + MUST_FAIL.length + COUNTS.length;
+// ── THE DECREE FALLBACK ──────────────────────────────────────
+// This is the last screen of the session whenever the model is unreachable
+// or its output is rejected, and it is built by string concatenation from
+// four free-text answers of unknown shape. It shipped "Standing in the truth
+// that My deep sense of insecurity" once and "let things unfold.." once.
+// Every register is exercised against every combination of present and
+// missing answers, and all of it must survive the endpoint's own check.
+const ANSWER_SETS: [string, Parameters<typeof fallbackDecree>[2]][] = [
+  ['real', {
+    stressor: 'My business has not been moving',
+    fear: 'I keep questioning my competence',
+    truth: 'that I care about how I am perceived and avoiding being hurt',
+    action: 'I will make bold step and let things unfold.',
+  }],
+  ['noun phrases', { stressor: 'the launch', fear: 'my deep sense of insecurity', truth: 'my own standard', action: 'close the laptop' }],
+  ['all blank', {}],
+  ['only action', { action: 'send the message' }],
+  ['only stressor', { stressor: 'the review on Friday' }],
+  ['trailing punctuation', { stressor: 'It is late...', fear: 'failure!', truth: 'I decide;', action: 'rest,' }],
+];
+
+for (const [setName, answers] of ANSWER_SETS) {
+  for (let level = 1; level <= 7; level++) {
+    for (const burnout of [false, true]) {
+      const t = fallbackDecree(level, burnout, answers);
+      const where = `fallback/${setName}/L${level}${burnout ? '+burnout' : ''}`;
+
+      // Doubled or orphaned punctuation from concatenating an answer that
+      // already ended in some.
+      if (/\.\.|::|\s[.!?]|:\s*[.!?]/.test(t)) {
+        failed++; console.error(`PUNCT     ${where}\n          ${t}`);
+      }
+      // It must clear the bar the endpoint sets for the model.
+      const p = outputProblem(t, DECREE);
+      if (p) { failed++; console.error(`SPEC      ${where} -> ${p}\n          ${t}`); }
+    }
+  }
+}
+
+// Register boundaries. The burnout path is always permission, whatever the level.
+const REGISTERS: [number, boolean, string][] = [
+  [1, false, 'permission'], [2, false, 'permission'],
+  [3, false, 'line'], [4, false, 'line'],
+  [5, false, 'forward'], [6, false, 'forward'],
+  [7, false, 'standard'],
+  [6, true, 'permission'], [7, true, 'permission'],
+];
+for (const [level, burnout, want] of REGISTERS) {
+  const got = registerFor(level, burnout);
+  if (got !== want) { failed++; console.error(`REGISTER  L${level}${burnout ? '+burnout' : ''} -> ${got}, expected ${want}`); }
+}
+
+const fallbackChecks = ANSWER_SETS.length * 7 * 2 * 2 + REGISTERS.length;
+
+const total = MUST_PASS.length + MUST_FAIL.length + COUNTS.length + fallbackChecks;
 console.log(`${total - failed}/${total} passed`);
 process.exit(failed ? 1 : 0);
